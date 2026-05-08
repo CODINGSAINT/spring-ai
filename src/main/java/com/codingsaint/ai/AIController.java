@@ -3,6 +3,7 @@ package com.codingsaint.ai;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,22 +14,44 @@ import reactor.core.publisher.Flux;
 @RestController
 public class AIController {
 
-    public final ChatClient chatClient;
-    
-    public AIController(ChatClient.Builder builder) {
-        this.chatClient = builder.build();
+    public final ChatClient openAiClient;
+    public final ChatClient antthropicClient;
+
+    public final ModelRouter modelRouter;
+
+    public AIController(@Qualifier("openAiChatClient") ChatClient openAiClient,
+                        @Qualifier ("anthropicChatClient") ChatClient antthropicClient, ModelRouter modelRouter) {
+        this.openAiClient = openAiClient;
+        this.antthropicClient = antthropicClient;
+        this.modelRouter = modelRouter;
     }
 
+    @GetMapping("/summarize")
+    public String summarize(@RequestParam String text) {
+        return this.antthropicClient .prompt()
+        .user(text)
+        .call()
+        .content();
+    }
+
+    @GetMapping("/fast-answer")
+    public String fastAnswer(@RequestParam String question) {
+        return this.modelRouter.route("fast")
+        .prompt()
+        .user(question)
+        .call()
+        .content();
+    }
     @GetMapping("/ai")
     public String askQuestion(@RequestParam String question) {
-        return this.chatClient.prompt()
+        return this.openAiClient.prompt()
         .user(question)
         .call()
         .content();
     }
     @GetMapping("/ai/metadata")
     public String askQuestionMetadata(@RequestParam String question) {
-        ChatResponse response = chatClient.prompt()
+        ChatResponse response = openAiClient.prompt()
         .user(question)
         .call()
         .chatResponse();
@@ -41,16 +64,31 @@ public class AIController {
 
     @GetMapping(value = "/ai/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> askQuestionStream(@RequestParam String question) {
-        return this.chatClient.prompt()
+        return this.openAiClient.prompt()
         .user(question)
         .stream().content();
     }
     record Movie(String title, String director, int year) {}
     @GetMapping(value = "/ai/movies")
     public Movie askQuestionMovies(@RequestParam String question) {
-        return this.chatClient.prompt()
+        return this.openAiClient.prompt()
         .user(question)
         .call().entity(Movie.class);
+    }
+
+    @GetMapping(value = "/ai/movies/mutate/example")
+    public Movie askQuestionMoviesMutateExample(@RequestParam String question) {
+        return this.openAiClient.mutate()
+                .defaultSystem(
+                        """
+                                You are a movie database assistant. You will be given a question about movies
+                                , and you should respond with a JSON object containing the title, director, 
+                                and year of the movie that best answers the question
+                                 """).build().
+
+                prompt()
+                .user(question)
+                .call().entity(Movie.class);
     }
 
 
