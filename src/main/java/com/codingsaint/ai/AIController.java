@@ -19,11 +19,19 @@ public class AIController {
 
     public final ModelRouter modelRouter;
 
+    private final LoggingAdvisor loggingAdvisor;
+    private final ContentFilterAdvisor contentFilterAdvisor;
+
+    private final StreamLoggingAdvisor streamLoggingAdvisor;
+
     public AIController(@Qualifier("openAiChatClient") ChatClient openAiClient,
-                        @Qualifier ("anthropicChatClient") ChatClient antthropicClient, ModelRouter modelRouter) {
+                        @Qualifier ("anthropicChatClient") ChatClient antthropicClient, ModelRouter modelRouter, LoggingAdvisor loggingAdvisor, ContentFilterAdvisor contentFilterAdvisor, StreamLoggingAdvisor streamLoggingAdvisor) {
         this.openAiClient = openAiClient;
         this.antthropicClient = antthropicClient;
         this.modelRouter = modelRouter;
+        this.loggingAdvisor = loggingAdvisor;
+        this.contentFilterAdvisor = contentFilterAdvisor;
+        this.streamLoggingAdvisor = streamLoggingAdvisor;
     }
 
     @GetMapping("/summarize")
@@ -64,7 +72,9 @@ public class AIController {
 
     @GetMapping(value = "/ai/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> askQuestionStream(@RequestParam String question) {
-        return this.openAiClient.prompt()
+        return this.openAiClient
+        .mutate().defaultAdvisors(streamLoggingAdvisor).build().
+                prompt()
         .user(question)
         .stream().content();
     }
@@ -84,7 +94,9 @@ public class AIController {
                                 You are a movie database assistant. You will be given a question about movies
                                 , and you should respond with a JSON object containing the title, director, 
                                 and year of the movie that best answers the question
-                                 """).build().
+                                 """).
+                defaultAdvisors(contentFilterAdvisor, loggingAdvisor).
+                build().
 
                 prompt()
                 .user(question)

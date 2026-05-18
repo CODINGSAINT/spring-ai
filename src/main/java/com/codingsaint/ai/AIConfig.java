@@ -14,9 +14,12 @@ import org.springframework.context.annotation.Configuration;
 public class AIConfig {
 
     @Bean
-    public ChatClient openAiChatClient(OpenAiChatModel openAiChatModel) {
+    public ChatClient openAiChatClient(OpenAiChatModel openAiChatModel,
+                                       LoggingAdvisor loggingAdvisor ,
+                                       ContentFilterAdvisor contentFilterAdvisor) {
         return ChatClient.builder(openAiChatModel)
                 .defaultSystem("You are a creative writing assistant.")
+                .defaultAdvisors(contentFilterAdvisor,loggingAdvisor)
                 .build();
     }
 
