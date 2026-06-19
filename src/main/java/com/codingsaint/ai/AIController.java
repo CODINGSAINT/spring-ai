@@ -1,9 +1,14 @@
 package com.codingsaint.ai;
 
+import io.modelcontextprotocol.client.McpSyncClient;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.mcp.AsyncMcpToolCallbackProvider;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import reactor.core.publisher.Flux;
 
+import java.util.List;
 import java.util.Map;
 
 
@@ -27,15 +33,23 @@ public class AIController {
     private final ContentFilterAdvisor contentFilterAdvisor;
 
     private final StreamLoggingAdvisor streamLoggingAdvisor;
+    // New additions for RAG and MCP segments
+    private final SimpleVectorStore vectorStore;
+    private final List<McpSyncClient> mcpClients;
 
+    // Inject the auto-configured Provider bean instead of raw clients
+    private final AsyncMcpToolCallbackProvider mcpToolCallbackProvider;
     public AIController(@Qualifier("openAiChatClient") ChatClient openAiClient,
-                        @Qualifier ("anthropicChatClient") ChatClient antthropicClient, ModelRouter modelRouter, LoggingAdvisor loggingAdvisor, ContentFilterAdvisor contentFilterAdvisor, StreamLoggingAdvisor streamLoggingAdvisor) {
+                        @Qualifier ("anthropicChatClient") ChatClient antthropicClient, ModelRouter modelRouter, LoggingAdvisor loggingAdvisor, ContentFilterAdvisor contentFilterAdvisor, StreamLoggingAdvisor streamLoggingAdvisor, SimpleVectorStore vectorStore, List<McpSyncClient> mcpClients, AsyncMcpToolCallbackProvider mcpToolCallbackProvider) {
         this.openAiClient = openAiClient;
         this.antthropicClient = antthropicClient;
         this.modelRouter = modelRouter;
         this.loggingAdvisor = loggingAdvisor;
         this.contentFilterAdvisor = contentFilterAdvisor;
         this.streamLoggingAdvisor = streamLoggingAdvisor;
+        this.vectorStore = vectorStore;
+        this.mcpClients = mcpClients;
+        this.mcpToolCallbackProvider = mcpToolCallbackProvider;
     }
 
     @GetMapping("/summarize")
@@ -156,7 +170,56 @@ public class AIController {
                 .call().content();
     }
 
+    String jobPostingText = """
+    Hey team, we urgently need to hire a Senior Java Engineer for our main office 
+    over in Austin, TX. This is a full-time role at Acme Corp. We are looking for 
+    someone who has at least 5 years of experience with Spring Boot and can design 
+    clean microservice architectures. They must be comfortable working with SQL 
+    databases like PostgreSQL, and knowing AWS cloud deployment is a huge plus. 
+    The hiring manager approved a salary bracket between $130,000 and $160,000 
+    annually depending on the interview performance. Let's get this posted!
+    """;
+    @GetMapping("/ai/extract-job")
+    public JobPosting askJOobPostingQuestion() {
+        return this.openAiClient.prompt()
+                .user(u->u.text("Extract the job Posting from the  listing -> {text}").param("text",jobPostingText))
+                .call()
+                // Replaces .content() with .entity() to map directly to your record schema
+                .entity(JobPosting.class);
+    }
 
+    // ==========================================
+    // DEMO ENDPOINT RAG: Simple RAG via Advisor
+    // ==========================================
+    @GetMapping("/ai/rag/ask")
+    public String askWithContext(@RequestParam String question) {
+        return this.openAiClient.mutate()
+                //
+                .defaultAdvisors(QuestionAnswerAdvisor.builder(this.vectorStore)
+                        .searchRequest(SearchRequest.builder().topK(2).build())
+                        .build())
+                .build()
+                .prompt()
+                .user(question)
+                .call()
+                .content();
+    }
+
+    // ==========================================
+    // DEMO ENDPOINT MCP: Model Context Protocol (MCP)
+    // ==========================================
+    @GetMapping("/ai/mcp/execute")
+    public String askMcpServer(@RequestParam String prompt) {
+        // Collect all exposed tools across any active MCP servers
+        return this.openAiClient.mutate()
+                .build()
+                .prompt()
+                .user(prompt)
+                // Injected provider handles mapping the server definitions automatically
+                .toolCallbacks(this.mcpToolCallbackProvider.getToolCallbacks())
+                .call()
+                .content();
+    }
 
 
 }

@@ -8,3 +8,16 @@ spring:
     openai-groq:
       base-url: https://api.groq.com/openai
       api-key: ${GROQ_API_KEY}
+
+    mcp:
+      client:
+        enabled: true
+        stdio:
+          servers-configuration: classpath:mcp-server.json
+        type: async
+logging:
+  level:
+    # Forces Spring AI to output every connection, error, and lifecycle event for MCP
+    org.springframework.ai.mcp: TRACE
+    # Traces the underlying JSON-RPC protocol messages sent across standard streams
+    io.modelcontextprotocol: TRACE
